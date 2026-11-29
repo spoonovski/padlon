@@ -246,7 +246,8 @@ body:not(.work) .work-only{display:none}
 .btn{border:0;border-radius:9px;padding:9px 14px;font-weight:650;cursor:pointer;background:var(--ink);color:var(--glass)}
 .btn.ghost{background:transparent;color:var(--ink);border:1px solid var(--line)}
 </style>
-<link rel="stylesheet" href="theme.css?v=3">
+<link rel="stylesheet" href="theme.css?v=4">
+<script type="speculationrules">{"prefetch":[{"source":"list","urls":["./","match.html","leaderboard.html","profile.html"],"eagerness":"eager"}]}</script>
 </head>
 <body>
 <div class="wrap">
@@ -256,9 +257,9 @@ body:not(.work) .work-only{display:none}
   </div>
   <div class="topbar">
     <nav class="tabs" aria-label="Sekce">
-      <a href="./" aria-current="page">Kurty</a>
-      <a href="match.html">Zápasy</a>
-      <a href="leaderboard.html">Žebříček</a>
+      <a href="./" aria-current="page"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3.5" y="5" width="17" height="14" rx="2.5"/><path d="M12 5v14M3.5 12h5M15.5 12h5M8.5 8.5v7M15.5 8.5v7"/></svg><span>Kurty</span></a>
+      <a href="match.html"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="9" cy="8" r="3.2"/><path d="M3.5 19c.6-3.2 2.8-5 5.5-5s4.9 1.8 5.5 5"/><circle cx="16.8" cy="9" r="2.6"/><path d="M15.6 14.2c2.4-.3 4.3 1.2 4.9 4"/></svg><span>Zápasy</span></a>
+      <a href="leaderboard.html"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7.5 4.5h9v4.2a4.5 4.5 0 0 1-9 0V4.5z"/><path d="M7.5 6.5H4.8c0 2.6 1.3 4 3.1 4.3M16.5 6.5h2.7c0 2.6-1.3 4-3.1 4.3M12 13.2V17M8.5 19.5h7M10 17h4"/></svg><span>Žebříček</span></a>
     </nav>
   </div>
   <header class="top">
@@ -437,7 +438,7 @@ const picksFor = (ymd, r) => split ? slotsFor(ymd, r.cells[ymd], r.id === "any",
 
 function countPicks(ymd){
   let n = 0;
-  for (const v of DATA.venues) for (const r of v.rows) if (r.cells[ymd]) n += picksFor(ymd, r).length;
+  for (const v of DATA.venues) if (v.ok) for (const r of v.rows) if (r.cells[ymd]) n += picksFor(ymd, r).length;
   return n;
 }
 
@@ -501,6 +502,7 @@ function renderGrid(){
   const inWin = i => !limited || ws.some(([s,e]) => slotMin(i) >= s && slotMin(i) < e);
   let html = "";
   for (const v of DATA.venues){
+    if (!v.ok) continue;                               // centrum teď neodpovídá → neukazovat
     const rows = v.rows.filter(r => r.cells[day]);
     html += `<section class="venue"><div class="venue-head"><h3>${esc(v.name)}<span class="area">${esc(v.area||"")}</span></h3>
       <a href="${v.url}" target="_blank" rel="noopener">Rezervovat</a></div>`;

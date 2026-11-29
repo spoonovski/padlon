@@ -53,24 +53,34 @@ h2,h3,.section-title,.venue-head h3,dialog.acct-dlg h2{font-family:var(--display
 .brand span{font-family:var(--display);font-weight:700;font-size:20px;letter-spacing:-.02em;line-height:1}
 .topbar{display:block !important;margin-bottom:18px !important}
 
-/* záložky: na počítači segmentový přepínač, na mobilu spodní lišta jako v iOS */
-.tabs{display:flex !important;gap:2px;background:var(--paper) !important;border:0 !important;border-radius:999px !important;
-  padding:4px !important;margin:0 !important;width:max-content;max-width:100%}
-.tabs a{border-radius:999px !important;padding:8px 18px !important;font-weight:600 !important;font-size:15px !important;
-  color:var(--muted) !important;text-decoration:none;text-transform:none !important;font-style:normal !important;position:relative}
+/* záložky: plovoucí lišta dole uprostřed (jako v iOS), aktivní záložka oranžově */
+body{padding-bottom:calc(104px + env(safe-area-inset-bottom)) !important}
+.topbar{margin-bottom:0 !important}
+.tabs{position:fixed !important;left:50% !important;transform:translateX(-50%);bottom:calc(12px + env(safe-area-inset-bottom));z-index:50;
+  width:min(400px,calc(100% - 24px)) !important;max-width:none !important;margin:0 !important;
+  display:grid !important;grid-template-columns:repeat(3,1fr);gap:4px;
+  background:rgba(28,28,30,.8) !important;-webkit-backdrop-filter:saturate(180%) blur(22px);backdrop-filter:saturate(180%) blur(22px);
+  border:.5px solid rgba(255,255,255,.09) !important;border-radius:999px !important;padding:6px !important;box-shadow:0 12px 36px rgba(0,0,0,.55);
+  view-transition-name:tabbar}
+.tabs a{display:flex !important;flex-direction:column;align-items:center;justify-content:center;gap:3px;
+  padding:8px 4px 7px !important;border-radius:999px !important;font-size:11.5px !important;font-weight:600 !important;
+  color:var(--muted) !important;text-decoration:none;text-transform:none !important;font-style:normal !important;background:transparent !important;
+  transition:background .2s ease,color .2s ease}
+.tabs a svg{width:22px;height:22px;fill:none;stroke:currentColor;stroke-width:1.7;stroke-linecap:round;stroke-linejoin:round}
 .tabs a:hover{color:var(--ink) !important}
-.tabs a[aria-current="page"]{background:var(--paper-3) !important;color:var(--ink) !important}
-@media (max-width:759px){
-  body{padding-bottom:calc(92px + env(safe-area-inset-bottom)) !important}
-  .topbar{margin-bottom:6px !important}
-  .tabs{position:fixed;left:12px;right:12px;bottom:calc(10px + env(safe-area-inset-bottom));z-index:50;width:auto;
-    display:grid !important;grid-template-columns:repeat(3,1fr);
-    background:rgba(28,28,30,.78) !important;-webkit-backdrop-filter:saturate(180%) blur(20px);backdrop-filter:saturate(180%) blur(20px);
-    border:.5px solid rgba(255,255,255,.08) !important;padding:6px !important;box-shadow:0 10px 30px rgba(0,0,0,.5)}
-  .tabs a{text-align:center;padding:13px 4px 15px !important;font-size:13px !important}
-  .tabs a[aria-current="page"]{background:transparent !important;color:var(--ink) !important}
-  .tabs a[aria-current="page"]::after{content:"";position:absolute;left:50%;bottom:6px;width:5px;height:5px;margin-left:-2.5px;border-radius:50%;background:var(--accent)}
-}
+.tabs a[aria-current="page"]{background:rgba(255,159,10,.15) !important;color:var(--accent) !important}
+.tabs a[aria-current="page"] svg{stroke-width:2}
+.tabs a::after{content:none !important}
+
+/* přechody mezi stránkami (Safari 18.2+, Chrome 126+; jinde se stránka prostě přepne) */
+@view-transition{navigation:auto}
+.brandbar{view-transition-name:brandbar}
+::view-transition-old(root){animation:vt-out .16s ease-in both}
+::view-transition-new(root){animation:vt-in .28s cubic-bezier(.2,.8,.2,1) both}
+::view-transition-group(tabbar),::view-transition-group(brandbar){animation-duration:0s}
+@keyframes vt-out{to{opacity:0;transform:scale(.985)}}
+@keyframes vt-in{from{opacity:0;transform:translateY(10px)}}
+@media (prefers-reduced-motion:reduce){ @view-transition{navigation:none} }
 
 /* ---------- karty a plochy ---------- */
 .card,.picks,.prefs,.tokenbox,.scroller,.slots-wrap,.venue,.tile,.person,.hero{
