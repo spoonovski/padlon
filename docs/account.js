@@ -64,6 +64,11 @@ dialog.acct-dlg::backdrop{background:rgba(15,28,46,.45)}
   font-variant-numeric:tabular-nums;user-select:all;-webkit-user-select:all;word-break:break-all}
 .acct-btn .acct-dot{width:9px;height:9px;border-radius:50%;background:#ff9a1f;flex:none}
 .acct-menu .need{color:#ff9a1f;font-weight:700}
+.tabs a{position:relative}
+.tab-badge{position:absolute;top:2px;left:calc(50% + 6px);min-width:18px;height:18px;padding:0 5px;border-radius:999px;background:#ff3b30;color:#fff;
+  font-size:11px;font-weight:700;line-height:18px;text-align:center;box-shadow:0 0 0 2px #1c1c1e;font-variant-numeric:tabular-nums;pointer-events:none}
+.unpaid-row{display:flex;align-items:center;gap:10px;flex-wrap:wrap}
+.unpaid-pill{background:#ff3b30;color:#fff;font-size:12px;font-weight:700;padding:3px 10px;border-radius:999px}
 `;
 
 export function mountAccount(api, el){
@@ -356,6 +361,25 @@ export function mountAccount(api, el){
       if (me && (me.name !== name || (me.photo || null) !== photo)){ name = me.name; photo = me.photo || null; render(); }
     });
   });
+  // --- červený odznak u Zápasů: kurty, kde jsem hrál a ještě jsem neoznačil „Zaplatil jsem“
+  let unWatch = null;
+  const setBadge = n => {
+    const a = document.querySelector('.tabs a[href="match.html"]'); if (!a) return;
+    let b = a.querySelector(".tab-badge");
+    if (!n){ if (b) b.remove(); }
+    else { if (!b){ b = document.createElement("span"); b.className = "tab-badge"; a.appendChild(b); } b.textContent = n > 9 ? "9+" : n; }
+    a.setAttribute("aria-label", n ? `Zápasy, ${n} nezaplacen${n === 1 ? "ý kurt" : n < 5 ? "é kurty" : "ých kurtů"}` : "Zápasy");
+    try { if (navigator.setAppBadge) n ? navigator.setAppBadge(n) : navigator.clearAppBadge(); } catch(e){}
+  };
+  api.onAuth(u => {
+    if (typeof unWatch === "function") unWatch(); unWatch = null; setBadge(0);
+    if (!u || !api.watchMatches) return;
+    const d = new Date(); d.setDate(d.getDate() - 60);
+    const from = `${d.getFullYear()}-${String(d.getMonth()+1).padStart(2,"0")}-${String(d.getDate()).padStart(2,"0")}`;
+    unWatch = api.watchMatches(from, rows => setBadge(rows.filter(m =>
+      (m.players || []).includes(u.uid) && m.booked && m.booked !== u.uid && (m.price || m.qr) && !(m.paid || []).includes(u.uid)).length));
+  });
+
   // stránky můžou okno otevřít i odjinud (např. výzva "Přihlas se")
   window.padelOpenLogin = openLogin;
 }

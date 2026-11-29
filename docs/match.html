@@ -1139,7 +1139,7 @@ function payBlock(m){
     h += `<div class="pay-who">${others.map(id => plink(id, `${paid.includes(id) ? "✓ " : ""}${esc(names[id] || id)}`, paid.includes(id) ? "ok" : "")).join("")}</div>`;
     if (others.includes(me.id)) h += paid.includes(me.id)
       ? `<button class="linkbtn" data-unpaid type="button">Ještě jsem neposlal</button>`
-      : `<button class="btn ball small" data-paid type="button">Zaplatil jsem${share ? " " + kc(share) : ""}</button>`;
+      : `<div class="unpaid-row"><span class="unpaid-pill">Nezaplaceno</span><button class="btn ball small" data-paid type="button">Zaplatil jsem${share ? " " + kc(share) : ""}</button></div>`;
   }
   if (mine){
     if (payOpen === m.id){
