@@ -81,18 +81,19 @@ VENUES = [
         "sport": 1,
         "lane_filter": "Indoor",   # venkovní kurt přeskočit
     },
-    {
-        "id": "pisecna",
-        "name": "Písečná (kryté kurty)",
-        "area": "Praha 8 – Troja",
-        "type": "playtomic",
-        "url": "https://playtomic.com/clubs/tenis-a-padel-klub-pisecna",
-        "tenant": "33257960-acca-4aa4-9f77-b6e5ab56f3e5",
-        # jen zastřešené kurty (Center court a Court 1 jsou venku)
-        "courts": {
-            "7efed5be-31bd-4e39-a00a-47fb979ffda6": "Court 2 (krytý)",
-            "b95bb160-fa7d-464c-a9a2-ab028d305e4f": "Court 3 (krytý)",
-        },
-        "open": ("08:00", "22:00"),
-    },
+    # Písečná (Playtomic) je dočasně vypnutá – Playtomic blokuje servery GitHubu.
+    # {
+    #     "id": "pisecna",
+    #     "name": "Písečná (kryté kurty)",
+    #     "area": "Praha 8 – Troja",
+    #     "type": "playtomic",
+    #     "url": "https://playtomic.com/clubs/tenis-a-padel-klub-pisecna",
+    #     "tenant": "33257960-acca-4aa4-9f77-b6e5ab56f3e5",
+    #     # jen zastřešené kurty (Center court a Court 1 jsou venku)
+    #     "courts": {
+    #         "7efed5be-31bd-4e39-a00a-47fb979ffda6": "Court 2 (krytý)",
+    #         "b95bb160-fa7d-464c-a9a2-ab028d305e4f": "Court 3 (krytý)",
+    #     },
+    #     "open": ("08:00", "22:00"),
+    # },
 ]
