@@ -10,6 +10,10 @@
 //   FIREBASE_SA       (Secret)  celý JSON servisního účtu z Firebase (Project settings → Service accounts
 //                               → Generate new private key). Potřeba jen pro obnovu hesla záchranným kódem.
 //
+//   ADMIN_NAMES       (Text)    jméno správce v appce (víc jmen oddělit čárkou) – smí resetovat heslo hráči
+//
+// POST /whoami (Bearer ID token): {admin: true/false}
+// POST /admin-reset (Bearer ID token správce) {name, password}: nastaví hráči dočasné heslo.
 // POST /reset {name, code, password}: obnova zapomenutého hesla záchranným kódem.
 //   Kód se v databázi drží jen jako hash (recovery/{uid}), po úspěchu se smaže.
 //   Po 5 špatných pokusech se účet na 15 minut zamkne.
@@ -125,6 +129,30 @@ async function resetPassword(env, body){
   return [200, {ok: true}];
 }
 
+// Správce = přihlášený hráč, jehož jméno je v ADMIN_NAMES (porovnává se jako slug, tj. bez diakritiky a velikosti).
+async function isAdmin(env, idToken){
+  if (!idToken || !env.ADMIN_NAMES) return false;
+  const r = await fetch(`https://identitytoolkit.googleapis.com/v1/accounts:lookup?key=${env.FIREBASE_API_KEY}`,
+    {method: "POST", headers: {"Content-Type": "application/json"}, body: JSON.stringify({idToken})});
+  if (!r.ok) return false;
+  const mail = (await r.json()).users?.[0]?.email || "";
+  const admins = env.ADMIN_NAMES.split(",").map(slug);
+  return admins.includes(mail.split("@")[0]);
+}
+async function adminReset(env, body){
+  const name = String(body.name || "").trim(), password = String(body.password || "");
+  if (!name) return [400, {ok: false, error: "Zadej jméno hráče."}];
+  if (password.length < 6) return [400, {ok: false, error: "Heslo musí mít aspoň 6 znaků."}];
+  if (!env.FIREBASE_SA) return [503, {ok: false, error: "Chybí FIREBASE_SA."}];
+  const email = `${slug(name)}@${env.AUTH_DOMAIN || "padlon.firebaseapp.com"}`;
+  const lu = await gapi(env, `${IT}/accounts:lookup`, {method: "POST", body: JSON.stringify({email: [email]})});
+  const uid = lu.ok ? (await lu.json()).users?.[0]?.localId : null;
+  if (!uid) return [404, {ok: false, error: "Hráč s tímhle jménem neexistuje."}];
+  const up = await gapi(env, `${IT}/accounts:update`, {method: "POST", body: JSON.stringify({localId: uid, password})});
+  if (!up.ok) return [502, {ok: false, error: "Heslo se nepodařilo nastavit."}];
+  return [200, {ok: true}];
+}
+
 export default {
   async fetch(req, env) {
     const cors = {
@@ -137,7 +165,16 @@ export default {
     if (req.method === "OPTIONS") return new Response(null, {headers: cors});
     if (req.method !== "POST") return reply({ok: true, info: "padlon refresh worker"});
 
-    if (new URL(req.url).pathname.replace(/\/+$/, "") === "/reset"){
+    const path = new URL(req.url).pathname.replace(/\/+$/, "");
+    const bearer = (req.headers.get("Authorization") || "").replace(/^Bearer\s+/i, "");
+    if (path === "/whoami") return reply({ok: true, admin: await isAdmin(env, bearer).catch(() => false)});
+    if (path === "/admin-reset"){
+      if (!(await isAdmin(env, bearer).catch(() => false))) return reply({ok: false, error: "Tohle smí jen správce."}, 403);
+      let body = {}; try { body = await req.json(); } catch(e){}
+      try { const [st, data] = await adminReset(env, body); return reply(data, st); }
+      catch(e){ return reply({ok: false, error: "Nepovedlo se, zkus to později."}, 500); }
+    }
+    if (path === "/reset"){
       let body = {}; try { body = await req.json(); } catch(e){}
       try { const [st, data] = await resetPassword(env, body); return reply(data, st); }
       catch(e){ return reply({ok: false, error: "Obnova hesla teď nefunguje, zkus to později."}, 500); }

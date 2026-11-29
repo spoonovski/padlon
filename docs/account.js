@@ -27,8 +27,9 @@ async function hashCode(uid, code){
   const d = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(`${uid}:${normCode(code)}`));
   return [...new Uint8Array(d)].map(b => b.toString(16).padStart(2, "0")).join("");
 }
-let RESET_URL = null;
-import("./app-config.js?v=" + (window.__padelV || Date.now())).then(m => { if (m.REFRESH_URL) RESET_URL = m.REFRESH_URL.replace(/\/?$/, "/") + "reset"; }).catch(() => {});
+let RESET_URL = null, WORKER = null;
+const cfgReady = import("./app-config.js?v=" + (window.__padelV || Date.now())).then(m => {
+  if (m.REFRESH_URL){ WORKER = m.REFRESH_URL.replace(/\/?$/, "/"); RESET_URL = WORKER + "reset"; } }).catch(() => {});
 
 const CSS = `
 .acct{position:relative;flex:none}
@@ -71,7 +72,7 @@ export function mountAccount(api, el){
     const st = document.createElement("style"); st.id = "acct-css"; st.textContent = CSS; document.head.appendChild(st);
   }
   const esc = s => String(s).replace(/[&<>"]/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[c]));
-  let user = null, name = "", photo = null, signup = false, noCode = false;
+  let user = null, name = "", photo = null, signup = false, noCode = false, admin = false;
 
   // --- okno přihlášení / registrace
   const dlg = document.createElement("dialog");
@@ -224,6 +225,36 @@ export function mountAccount(api, el){
     go.disabled = false;
   };
 
+  // --- správce: dočasné heslo pro hráče, který se nemůže přihlásit
+  const ad = document.createElement("dialog");
+  ad.className = "acct-dlg";
+  ad.innerHTML = `<form method="dialog" novalidate>
+    <h2>Reset hesla hráče</h2>
+    <p>Nastav hráči dočasné heslo a pošli mu ho. Po přihlášení dostane záchranný kód a heslo si může změnit v menu účtu.</p>
+    <label>Jméno hráče<input name="n" maxlength="24" autocomplete="off" autocapitalize="words"></label>
+    <label>Dočasné heslo<input name="p" autocomplete="off" spellcheck="false"></label>
+    <p class="msg" role="alert"></p><p class="ok" data-ok></p>
+    <div class="row"><button class="b" data-go type="submit">Nastavit heslo</button><button class="b ghost" data-x type="button">Zavřít</button></div>
+  </form>`;
+  document.body.appendChild(ad);
+  const af = ad.querySelector("form"), amsg = ad.querySelector(".msg");
+  ad.querySelector("[data-x]").onclick = () => ad.close();
+  const tempPw = () => { const a = "abcdefghjkmnpqrstuvwxyz23456789"; return [...crypto.getRandomValues(new Uint32Array(8))].map(x => a[x % a.length]).join(""); };
+  af.onsubmit = async e => {
+    e.preventDefault();
+    const n = af.n.value.trim(), p = af.p.value.trim();
+    if (!n) return amsg.textContent = "Zadej jméno hráče.";
+    if (p.length < 6) return amsg.textContent = "Heslo musí mít aspoň 6 znaků.";
+    const go = ad.querySelector("[data-go]"); go.disabled = true; amsg.textContent = ""; ad.querySelector("[data-ok]").textContent = "";
+    try {
+      const r = await fetch(WORKER + "admin-reset", {method: "POST", headers: {"Content-Type": "application/json", "Authorization": "Bearer " + await api.getIdToken()}, body: JSON.stringify({name: n, password: p})});
+      const j = await r.json().catch(() => ({}));
+      if (r.ok && j.ok) ad.querySelector("[data-ok]").textContent = `Hotovo. ${n} se teď přihlásí heslem ${p}`;
+      else amsg.textContent = j.error || "Nepovedlo se.";
+    } catch(err){ amsg.textContent = "Nepovedlo se spojit, zkus to znovu."; }
+    go.disabled = false;
+  };
+
   // --- okno smazání účtu
   const del = document.createElement("dialog");
   del.className = "acct-dlg";
@@ -282,11 +313,14 @@ export function mountAccount(api, el){
         <button role="menuitem" data-prof type="button">Můj profil</button>
         <button role="menuitem" data-code type="button" class="${noCode ? "need" : ""}">${noCode ? "Nastavit záchranný kód" : "Nový záchranný kód"}</button>
         <button role="menuitem" data-pw type="button">Změnit heslo</button>
+        ${admin ? `<button role="menuitem" data-admin type="button">Reset hesla hráče</button>` : ""}
         <button role="menuitem" data-out type="button">Odhlásit</button>
         <button role="menuitem" class="danger" data-del type="button">Smazat účet</button>`;
       m.querySelector("[data-prof]").onclick = () => { location.href = "profile.html"; };
       m.querySelector("[data-out]").onclick = () => { close(); api.signOut(); };
       m.querySelector("[data-code]").onclick = () => { close(); issueCode(noCode ? "missing" : "new"); };
+      const adm = m.querySelector("[data-admin]");
+      if (adm) adm.onclick = () => { close(); af.n.value = ""; af.p.value = tempPw(); amsg.textContent = ""; ad.querySelector("[data-ok]").textContent = ""; ad.showModal(); af.n.focus(); };
       m.querySelector("[data-pw]").onclick = () => { close(); pmsg.textContent = ""; pw.querySelector("[data-ok]").textContent = ""; pw.showModal(); pf.o.focus(); };
       m.querySelector("[data-del]").onclick = () => { close(); dmsg.textContent = ""; df.p.value = ""; del.showModal(); df.p.focus(); };
       el.appendChild(m); b.setAttribute("aria-expanded", "true");
@@ -305,6 +339,12 @@ export function mountAccount(api, el){
       if (p && p.name){ name = p.name; photo = p.photo || null; render(); break; }
       await new Promise(r => setTimeout(r, 800));
     }
+    admin = false;
+    if (u && user === u) cfgReady.then(async () => {
+      if (!WORKER || user !== u) return;
+      try { const r = await fetch(WORKER + "whoami", {method: "POST", headers: {"Authorization": "Bearer " + await api.getIdToken()}}); admin = !!(await r.json()).admin; } catch(e){}
+      if (user === u) render();
+    });
     if (u && user === u && api.hasRecovery){
       noCode = !(await api.hasRecovery().catch(() => true)); render();
       const k = "padel-rc-asked-" + u.uid;

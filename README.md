@@ -155,3 +155,6 @@ Nastavení (jednou):
    název `FIREBASE_SA`, hodnota = celý obsah staženého JSON → *Deploy*.
 4. Firebase → Firestore Database → **Rules**: vlož aktuální `firestore.rules` → *Publish*.
 5. Stažený JSON smaž z počítače (je to klíč s plným přístupem k projektu, v Cloudflare je uložený šifrovaně).
+
+**Reset adminem** (kdo kód nemá): v Cloudflare přidej proměnnou `ADMIN_NAMES` (Text) = tvoje jméno v appce.
+Pak máš v menu účtu *Reset hesla hráče*: zadáš jméno, appka vymyslí dočasné heslo, to pošleš hráči.
