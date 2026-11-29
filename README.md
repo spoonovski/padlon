@@ -133,3 +133,25 @@ Malý spouštěč zdarma na Cloudflare drží GitHub token, takže tlačítko fu
 hráči. Navíc spouští kontrolu spolehlivě každých 10 minut (plánovač GitHubu ji často pouští jen jednou za hodinu).
 Kód je v `worker/refresh-worker.js`, adresa workeru patří do `docs/app-config.js`.
 
+
+
+## Obnova zapomenutého hesla (záchranný kód)
+
+Účty nemají skutečný e-mail, proto se heslo obnovuje **záchranným kódem**:
+
+- Při registraci appka ukáže kód (např. `CYJN-3BXK-JS7R`), hráč si ho uloží. Stávající hráči ho dostanou při
+  příštím přihlášení, jinak v menu účtu → *Nastavit záchranný kód*.
+- V databázi je jen jeho SHA-256 hash (`recovery/{uid}`), číst ho umí jen majitel.
+- *Přihlásit → Zapomněl jsem heslo*: jméno + kód + nové heslo. Ověří to Cloudflare Worker (`POST …/reset`)
+  přes servisní účet Firebase a nastaví nové heslo. Kód je jednorázový, po obnově appka vydá nový.
+  Po 5 špatných pokusech se obnova pro daný účet na 15 minut zamkne.
+- V menu účtu je i *Změnit heslo* (zná-li hráč to současné).
+
+Nastavení (jednou):
+
+1. Firebase Console → ⚙ Project settings → **Service accounts** → *Generate new private key* → stáhne se JSON.
+2. Cloudflare → Workers → `padlon-refresh` → **Edit code** → vlož nový `worker/refresh-worker.js` → *Deploy*.
+3. Cloudflare → `padlon-refresh` → Settings → **Variables and Secrets** → *Add* → typ **Secret**,
+   název `FIREBASE_SA`, hodnota = celý obsah staženého JSON → *Deploy*.
+4. Firebase → Firestore Database → **Rules**: vlož aktuální `firestore.rules` → *Publish*.
+5. Stažený JSON smaž z počítače (je to klíč s plným přístupem k projektu, v Cloudflare je uložený šifrovaně).

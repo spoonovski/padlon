@@ -32,6 +32,15 @@ async function _connect(showError){
     },
     signIn: async (name, pass) => (await au.signInWithEmailAndPassword(auth, email(name), pass)).user.uid,
     signOut: () => au.signOut(auth),
+    // záchranný kód: v databázi jen jeho hash, číst ho umí jen majitel a obnovovací Worker
+    hasRecovery: async () => { const u = auth.currentUser; return !!u && (await fs.getDoc(fs.doc(db, "recovery", u.uid))).exists(); },
+    setRecovery: hash => fs.setDoc(fs.doc(db, "recovery", auth.currentUser.uid), {hash, created: Date.now()}),
+    currentUid: () => auth.currentUser ? auth.currentUser.uid : null,
+    changePassword: async (name, oldPass, newPass) => {
+      const u = auth.currentUser;
+      await au.reauthenticateWithCredential(u, au.EmailAuthProvider.credential(email(name), oldPass));
+      await au.updatePassword(u, newPass);
+    },
     getIdToken: () => auth.currentUser ? auth.currentUser.getIdToken() : null,
     deleteAccount: async (name, pass, upcoming) => {
       const u = auth.currentUser;

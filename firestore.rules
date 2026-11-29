@@ -21,6 +21,17 @@ service cloud.firestore {
       allow delete: if isPlayer() && request.auth.uid == uid;
     }
 
+    // Záchranný kód pro obnovu hesla: jen SHA-256 hash, vidí a mění ho jen majitel.
+    // Ověřuje ho Cloudflare Worker přes servisní účet (pravidla ho neomezují).
+    match /recovery/{uid} {
+      allow get: if signedIn() && request.auth.uid == uid;
+      allow create, update: if isPlayer() && request.auth.uid == uid
+        && request.resource.data.keys().hasOnly(['hash', 'created'])
+        && request.resource.data.hash is string && request.resource.data.hash.matches('^[0-9a-f]{64}$')
+        && request.resource.data.created is int;
+      allow delete: if isPlayer() && request.auth.uid == uid;
+    }
+
     // Volno hráče na jeden den: {player, name, date, slots, updated}, mění ho jen on sám
     match /availability/{id} {
       allow read: if signedIn();

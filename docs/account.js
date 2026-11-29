@@ -15,6 +15,21 @@ const AUTH_ERR = {
 };
 export const authErr = e => AUTH_ERR[e.code] || `Nepovedlo se (${e.code || e.message}).`;
 
+// Záchranný kód: 12 znaků bez zaměnitelných (0/O, 1/I/L), v databázi jen SHA-256 hash s uid.
+const CODE_ABC = "ABCDEFGHJKMNPQRSTUVWXYZ23456789";
+export const normCode = c => String(c || "").toUpperCase().replace(/[^A-Z0-9]/g, "");
+function genCode(){
+  const r = crypto.getRandomValues(new Uint32Array(12));
+  const c = [...r].map(x => CODE_ABC[x % CODE_ABC.length]).join("");
+  return `${c.slice(0,4)}-${c.slice(4,8)}-${c.slice(8)}`;
+}
+async function hashCode(uid, code){
+  const d = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(`${uid}:${normCode(code)}`));
+  return [...new Uint8Array(d)].map(b => b.toString(16).padStart(2, "0")).join("");
+}
+let RESET_URL = null;
+import("./app-config.js?v=" + (window.__padelV || Date.now())).then(m => { if (m.REFRESH_URL) RESET_URL = m.REFRESH_URL.replace(/\/?$/, "/") + "reset"; }).catch(() => {});
+
 const CSS = `
 .acct{position:relative;flex:none}
 .acct-btn{display:inline-flex;align-items:center;gap:8px;border:1px solid var(--line);background:var(--paper);color:var(--ink);
@@ -41,7 +56,13 @@ dialog.acct-dlg::backdrop{background:rgba(15,28,46,.45)}
 .acct-dlg .b{border:0;border-radius:10px;padding:10px 16px;font:inherit;font-weight:650;cursor:pointer;background:var(--ink);color:var(--glass)}
 .acct-dlg .b.ghost{background:transparent;color:var(--ink);border:1px solid var(--line)}
 .acct-dlg .b.danger{background:var(--warn);color:#fff}
-.acct-dlg .lnk{border:0;background:none;padding:0;color:var(--turf-3);font:inherit;font-size:14px;font-weight:600;cursor:pointer}
+.acct-dlg .lnk{border:0;background:none;padding:0;color:var(--turf-3);font:inherit;font-size:14px;font-weight:600;cursor:pointer;justify-self:start}
+.acct-dlg .ok{color:var(--ball-3, #d4ff3a);font-size:14px}
+.acct-dlg .ok:empty{display:none}
+.acct-code{font-size:28px;font-weight:900;letter-spacing:.08em;text-align:center;padding:14px 10px;background:var(--glass);border-radius:10px;
+  font-variant-numeric:tabular-nums;user-select:all;-webkit-user-select:all;word-break:break-all}
+.acct-btn .acct-dot{width:9px;height:9px;border-radius:50%;background:#ff9a1f;flex:none}
+.acct-menu .need{color:#ff9a1f;font-weight:700}
 `;
 
 export function mountAccount(api, el){
@@ -50,7 +71,7 @@ export function mountAccount(api, el){
     const st = document.createElement("style"); st.id = "acct-css"; st.textContent = CSS; document.head.appendChild(st);
   }
   const esc = s => String(s).replace(/[&<>"]/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[c]));
-  let user = null, name = "", photo = null, signup = false;
+  let user = null, name = "", photo = null, signup = false, noCode = false;
 
   // --- okno přihlášení / registrace
   const dlg = document.createElement("dialog");
@@ -62,6 +83,7 @@ export function mountAccount(api, el){
     <p class="msg" role="alert"></p>
     <div class="row"><button class="b" data-go type="submit"></button><button class="b ghost" data-x type="button">Zavřít</button></div>
     <button class="lnk" data-sw type="button"></button>
+    <button class="lnk" data-forgot type="button">Zapomněl jsem heslo</button>
   </form>`;
   document.body.appendChild(dlg);
   const f = dlg.querySelector("form"), msg = dlg.querySelector(".msg");
@@ -74,6 +96,7 @@ export function mountAccount(api, el){
     dlg.querySelector("[data-go]").textContent = s ? "Zaregistrovat" : "Přihlásit";
     dlg.querySelector("[data-sw]").textContent = s ? "Už máš účet? Přihlas se" : "Nový hráč? Zaregistruj se";
     f.p.autocomplete = s ? "new-password" : "current-password";
+    dlg.querySelector("[data-forgot]").hidden = s;
     msg.textContent = "";
   };
   dlg.querySelector("[data-sw]").onclick = () => setMode(!signup);
@@ -86,12 +109,120 @@ export function mountAccount(api, el){
     if (!p) return msg.textContent = "Zadej heslo.";
     const go = dlg.querySelector("[data-go]"); go.disabled = true; msg.textContent = "";
     try {
-      if (signup) await api.signUp(n, p); else await api.signIn(n, p);
-      f.p.value = ""; dlg.close();
+      if (signup){ await api.signUp(n, p); f.p.value = ""; dlg.close(); await issueCode("signup"); }
+      else { await api.signIn(n, p); f.p.value = ""; dlg.close(); }
     } catch(err){ msg.textContent = authErr(err); }
     go.disabled = false;
   };
   const openLogin = (s = false) => { setMode(s); msg.textContent = ""; dlg.showModal(); f.n.focus(); };
+
+  // --- záchranný kód: zobrazení nového kódu
+  const cd = document.createElement("dialog");
+  cd.className = "acct-dlg";
+  cd.innerHTML = `<form method="dialog" novalidate>
+    <h2>Tvůj záchranný kód</h2>
+    <p data-intro></p>
+    <div class="acct-code" data-code aria-live="polite"></div>
+    <p>Ulož si ho do poznámek nebo hesel. Když zapomeneš heslo, s tímhle kódem si nastavíš nové. Kód se dá použít jednou, pak dostaneš nový. Ukážeme ti ho jen teď.</p>
+    <p class="ok" data-ok></p><p class="msg" role="alert"></p>
+    <div class="row"><button class="b" data-copy type="button">Zkopírovat</button><button class="b ghost" data-share type="button" hidden>Sdílet / uložit</button></div>
+    <div class="row"><button class="b ghost" data-x type="submit">Mám ho uložený</button></div>
+  </form>`;
+  document.body.appendChild(cd);
+  let curCode = "";
+  cd.querySelector("[data-copy]").onclick = async () => {
+    try { await navigator.clipboard.writeText(curCode); cd.querySelector("[data-ok]").textContent = "Zkopírováno."; }
+    catch(e){ cd.querySelector("[data-ok]").textContent = "Kód podrž a zkopíruj ručně."; }
+  };
+  const sh = cd.querySelector("[data-share]");
+  if (navigator.share) sh.hidden = false;
+  sh.onclick = () => navigator.share({title: "Padlon – záchranný kód", text: `Padlon (${name}) – záchranný kód: ${curCode}`}).catch(() => {});
+  // vytvoří nový kód, uloží jeho hash a ukáže ho; starý tím přestane platit
+  let issuing = false;
+  async function issueCode(why){
+    const uid = api.currentUid && api.currentUid(); if (!uid || issuing) return;
+    issuing = true;
+    try { localStorage.setItem("padel-rc-asked-" + uid, "1"); } catch(e){}
+    const code = genCode();
+    cd.querySelector("[data-intro]").textContent =
+      why === "signup" ? "Účet je hotový. Ještě jedna věc: tohle je tvůj kód pro případ, že zapomeneš heslo."
+      : why === "reset" ? "Heslo je změněné a starý kód se tím spotřeboval. Tady je nový."
+      : why === "missing" ? "Zatím nemáš kód pro obnovu hesla. Tady je – bez něj by se zapomenuté heslo nedalo obnovit."
+      : "Nový kód. Ten předchozí už neplatí.";
+    cd.querySelector("[data-ok]").textContent = ""; cd.querySelector(".msg").textContent = "";
+    // registrace zapisuje profil, tak to případně chvíli zkoušíme
+    let err = null;
+    for (let i = 0; i < 4; i++){
+      try { await api.setRecovery(await hashCode(uid, code)); err = null; break; }
+      catch(e){ err = e; await new Promise(r => setTimeout(r, 700)); }
+    }
+    if (err){ cd.querySelector("[data-code]").textContent = "—"; cd.querySelector(".msg").textContent = "Kód se nepodařilo uložit (" + (err.code || err.message) + "). Zkus to později v menu účtu."; }
+    else { curCode = code; cd.querySelector("[data-code]").textContent = code; noCode = false; render(); }
+    issuing = false;
+    if (!cd.open) cd.showModal();
+  }
+
+  // --- zapomenuté heslo: jméno + záchranný kód → nové heslo (ověří a nastaví Cloudflare Worker)
+  const rd = document.createElement("dialog");
+  rd.className = "acct-dlg";
+  rd.innerHTML = `<form method="dialog" novalidate>
+    <h2>Zapomenuté heslo</h2>
+    <p>Zadej svoje jméno, záchranný kód, který ti appka ukázala při registraci, a nové heslo.</p>
+    <label>Jméno<input name="n" maxlength="24" autocomplete="username" autocapitalize="words"></label>
+    <label>Záchranný kód<input name="c" maxlength="20" autocomplete="one-time-code" autocapitalize="characters" spellcheck="false" placeholder="XXXX-XXXX-XXXX"></label>
+    <label>Nové heslo<input name="p" type="password" autocomplete="new-password"></label>
+    <p class="msg" role="alert"></p>
+    <div class="row"><button class="b" data-go type="submit">Nastavit heslo</button><button class="b ghost" data-x type="button">Zpět</button></div>
+    <p>Nemáš kód? Bez něj heslo obnovit nejde, napiš správci appky.</p>
+  </form>`;
+  document.body.appendChild(rd);
+  const rf = rd.querySelector("form"), rmsg = rd.querySelector(".msg");
+  rd.querySelector("[data-x]").onclick = () => { rd.close(); openLogin(false); };
+  dlg.querySelector("[data-forgot]").onclick = () => {
+    rf.n.value = f.n.value; rf.c.value = ""; rf.p.value = ""; rmsg.textContent = "";
+    dlg.close(); rd.showModal(); (rf.n.value ? rf.c : rf.n).focus();
+  };
+  rf.onsubmit = async e => {
+    e.preventDefault();
+    const n = rf.n.value.trim().replace(/\s+/g, " "), c = rf.c.value, p = rf.p.value;
+    if (!n) return rmsg.textContent = "Zadej jméno.";
+    if (normCode(c).length < 8) return rmsg.textContent = "Zadej záchranný kód.";
+    if (p.length < 6) return rmsg.textContent = "Nové heslo musí mít aspoň 6 znaků.";
+    if (!RESET_URL) return rmsg.textContent = "Obnova hesla teď není dostupná.";
+    const go = rd.querySelector("[data-go]"); go.disabled = true; rmsg.textContent = "Ověřuju…";
+    try {
+      const r = await fetch(RESET_URL, {method: "POST", headers: {"Content-Type": "application/json"}, body: JSON.stringify({name: n, code: c, password: p})});
+      const j = await r.json().catch(() => ({}));
+      if (!r.ok || !j.ok){ rmsg.textContent = j.error || "Nepovedlo se, zkus to znovu."; go.disabled = false; return; }
+      await api.signIn(n, p);
+      rf.p.value = ""; rf.c.value = ""; rd.close();
+      await issueCode("reset");
+    } catch(err){ rmsg.textContent = err.code ? authErr(err) : "Nepovedlo se spojit, zkus to znovu."; }
+    go.disabled = false;
+  };
+
+  // --- změna hesla (přihlášený)
+  const pw = document.createElement("dialog");
+  pw.className = "acct-dlg";
+  pw.innerHTML = `<form method="dialog" novalidate>
+    <h2>Změnit heslo</h2>
+    <label>Současné heslo<input name="o" type="password" autocomplete="current-password"></label>
+    <label>Nové heslo<input name="p" type="password" autocomplete="new-password"></label>
+    <p class="msg" role="alert"></p><p class="ok" data-ok></p>
+    <div class="row"><button class="b" data-go type="submit">Změnit</button><button class="b ghost" data-x type="button">Zavřít</button></div>
+  </form>`;
+  document.body.appendChild(pw);
+  const pf = pw.querySelector("form"), pmsg = pw.querySelector(".msg");
+  pw.querySelector("[data-x]").onclick = () => pw.close();
+  pf.onsubmit = async e => {
+    e.preventDefault();
+    if (!pf.o.value) return pmsg.textContent = "Zadej současné heslo.";
+    if (pf.p.value.length < 6) return pmsg.textContent = "Nové heslo musí mít aspoň 6 znaků.";
+    const go = pw.querySelector("[data-go]"); go.disabled = true; pmsg.textContent = "";
+    try { await api.changePassword(name, pf.o.value, pf.p.value); pf.o.value = pf.p.value = ""; pw.querySelector("[data-ok]").textContent = "Heslo je změněné."; }
+    catch(err){ pmsg.textContent = ["auth/invalid-credential","auth/wrong-password","auth/invalid-login-credentials"].includes(err.code) ? "Současné heslo nesedí." : authErr(err); }
+    go.disabled = false;
+  };
 
   // --- okno smazání účtu
   const del = document.createElement("dialog");
@@ -140,7 +271,7 @@ export function mountAccount(api, el){
     const av = photo && photo.startsWith("data:image/")
       ? `<img class="acct-av" src="${esc(photo)}" alt="" style="object-fit:cover">`
       : `<span class="acct-av" aria-hidden="true">${esc((name || "?").charAt(0).toUpperCase())}</span>`;
-    el.innerHTML = `<button class="acct-btn" type="button" aria-haspopup="menu" aria-expanded="false">${av}<span class="acct-nm">${esc(name || "Účet")}</span></button>`;
+    el.innerHTML = `<button class="acct-btn" type="button" aria-haspopup="menu" aria-expanded="false">${av}<span class="acct-nm">${esc(name || "Účet")}</span>${noCode ? '<span class="acct-dot" title="Nastav si záchranný kód"></span>' : ""}</button>`;
     const b = el.querySelector("button");
     b.onclick = e => {
       e.stopPropagation();
@@ -149,10 +280,14 @@ export function mountAccount(api, el){
       m.className = "acct-menu"; m.setAttribute("role", "menu");
       m.innerHTML = `<div class="who">Přihlášen jako ${esc(name)}</div>
         <button role="menuitem" data-prof type="button">Můj profil</button>
+        <button role="menuitem" data-code type="button" class="${noCode ? "need" : ""}">${noCode ? "Nastavit záchranný kód" : "Nový záchranný kód"}</button>
+        <button role="menuitem" data-pw type="button">Změnit heslo</button>
         <button role="menuitem" data-out type="button">Odhlásit</button>
         <button role="menuitem" class="danger" data-del type="button">Smazat účet</button>`;
       m.querySelector("[data-prof]").onclick = () => { location.href = "profile.html"; };
       m.querySelector("[data-out]").onclick = () => { close(); api.signOut(); };
+      m.querySelector("[data-code]").onclick = () => { close(); issueCode(noCode ? "missing" : "new"); };
+      m.querySelector("[data-pw]").onclick = () => { close(); pmsg.textContent = ""; pw.querySelector("[data-ok]").textContent = ""; pw.showModal(); pf.o.focus(); };
       m.querySelector("[data-del]").onclick = () => { close(); dmsg.textContent = ""; df.p.value = ""; del.showModal(); df.p.focus(); };
       el.appendChild(m); b.setAttribute("aria-expanded", "true");
       m.querySelector("button").focus();
@@ -169,6 +304,12 @@ export function mountAccount(api, el){
       const p = await api.getPlayer(u.uid).catch(() => null);
       if (p && p.name){ name = p.name; photo = p.photo || null; render(); break; }
       await new Promise(r => setTimeout(r, 800));
+    }
+    if (u && user === u && api.hasRecovery){
+      noCode = !(await api.hasRecovery().catch(() => true)); render();
+      const k = "padel-rc-asked-" + u.uid;
+      let asked = false; try { asked = !!localStorage.getItem(k); } catch(e){}
+      if (noCode && !asked && !cd.open && !issuing){ try { localStorage.setItem(k, "1"); } catch(e){} issueCode("missing"); }
     }
     if (u && user === u) unsub = api.watchPlayers(rows => {
       const me = rows.find(r => r.id === u.uid);
